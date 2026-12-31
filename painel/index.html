@@ -322,7 +322,7 @@ $('#dlg').addEventListener('submit',async ev=>{ev.preventDefault();if(!dlg)retur
     S.y=r.y;S.m=r.m;subTx();shut();render();return toast(rep?'Anotado até dezembro.':'Anotado.')}
   if(!save(id||uid(),r))return;shut();toast('Salvo.')});
 /* ---------- atendimentos do dia, planos e valores ---------- */
-function atOpen(d,keep){const a=D['at-'+d],g=cfg(),cv=g.vals.map(v=>({v,n:0})),pv=g.pl.map(x=>({...x,q:0}));
+function atOpen(d,keep){const a=D['at-'+d],g=cfg(),cv=g.vals.map(v=>({v,n:0})),use={};all('at').forEach(z=>pvs(z).forEach(x=>use[x.i]=(use[x.i]||0)+x.q));const pv=g.pl.map(x=>({...x,q:0})).sort((x,y)=>(use[y.i]||0)-(use[x.i]||0));
   if(a){cvs(a).forEach(x=>{const o=cv.find(y=>y.v===x.v);o?o.n=x.n:cv.push({...x})});pvs(a).forEach(x=>{const o=pv.find(y=>y.i===x.i);o?Object.assign(o,{v:x.v,q:x.q}):pv.push({...x})})}
   dlg=keep&&!a?{...keep,d,had:false}:{n:'at',d,cv,pv,f:a?.f||0,had:!!a,x:{}};atDraw()}
 const stepr=(k,i,n,l)=>`<span class="row" style="gap:4px;flex-wrap:nowrap"><button type="button" class="bell sec" data-a="st" data-i="${k}${i}" data-p="-1" aria-label="Menos um: ${e(l)}" ${n?'':'disabled style="opacity:.35"'}>−</button><output style="min-width:30px;text-align:center;font-weight:600;font-size:18px">${n}</output><button type="button" class="bell pri" data-a="st" data-i="${k}${i}" data-p="1" aria-label="Mais um: ${e(l)}">+</button></span>`;
@@ -332,7 +332,7 @@ function atDraw(){const f=document.activeElement?.dataset,k=f?.a==='st'?[f.i,f.p
   $('#dlg').innerHTML=`<form class="dl" novalidate><h2>Atendimentos do dia</h2><p class="soft">Conte só quem veio.</p><label class="f">Dia<input id="a_d" type="date" value="${dlg.d}"></label>
   <div><h3>Consultório</h3>${dlg.cv.map((c,i)=>line(money(c.v),'','c',i,c.n)).join('')||'<p class="soft">Adicione abaixo quanto a paciente pagou.</p>'}
   <div class="row" style="align-items:flex-end;margin-top:8px">${inp('a_v','Outro valor, em reais',x.a_v,1)}<button type="button" class="sec" data-a="av">Adicionar</button></div></div>
-  <div><h3>${e(cfg().cl)}</h3>${dlg.pv.map((c,i)=>line(c.n,money(c.v),'p',i,c.q)).join('')}
+  <div><h3>${e(cfg().cl)}</h3>${dlg.pv.map((c,i)=>line(c.n,money(c.v)+(c.m?`, ${c.m} min`:''),'p',i,c.q)).join('')}
   ${dlg.np?`<div class="row" style="align-items:flex-end;margin-top:8px">${inp('a_n','Nome do plano',x.a_n)}${inp('a_p','Você recebe (se souber)',x.a_p,1)}<button type="button" class="sec" data-a="ap">Cadastrar</button></div>`:'<button type="button" class="txt" data-a="np">Cadastrar plano</button>'}</div>
   <div>${line('Faltas','nos dois lugares','f',0,dlg.f)}</div>
   <p><b style="font-weight:600">Total do dia: ${add(dlg.cv,c=>c.n)+add(dlg.pv,c=>c.q)}</b>, ${rs(t,t%1?2:0)}</p><p id="err" role="alert" hidden style="color:var(--rose)"></p>
@@ -344,14 +344,14 @@ function atPl(){const n=(dlg.x.a_n||'').trim(),v=num(dlg.x.a_p);if(!n)return err
 function atSave(){const pend=dlg.x.a_v?.trim();if(pend)return err('Toque em Adicionar para incluir o outro valor, ou apague o campo.');if(dlg.np&&dlg.x.a_n?.trim())return err('Toque em Cadastrar para incluir o plano, ou apague o campo.');
   if(dlg.d>ds())return err('Esse dia ainda não chegou.');const[y,m]=dlg.d.split('-').map(Number);
   if(save('at-'+dlg.d,{t:'at',d:dlg.d,y,m,f:dlg.f,cv:dlg.cv.filter(c=>c.n),pv:dlg.pv.filter(c=>c.q)})){shut();toast('Salvo.')}}
-function prOpen(){const g=cfg();dlg={n:'preco',cl:g.cl,vals:g.vals.map(v=>String(v).replace('.',',')),pl:g.pl.map(x=>({...x,v:x.v?String(x.v).replace('.',','):''}))};prDraw()}
-function prRead(){dlg.cl=$('#r_cl').value;dlg.vals=dlg.vals.map((_,i)=>$('#r_c'+i).value);dlg.pl=dlg.pl.map((x,i)=>({...x,n:$('#r_n'+i).value,v:$('#r_v'+i).value}))}
+function prOpen(){const g=cfg();dlg={n:'preco',cl:g.cl,vals:g.vals.map(v=>String(v).replace('.',',')),pl:g.pl.map(x=>({...x,v:x.v?String(x.v).replace('.',','):'',m:x.m?String(x.m):''}))};prDraw()}
+function prRead(){dlg.cl=$('#r_cl').value;dlg.vals=dlg.vals.map((_,i)=>$('#r_c'+i).value);dlg.pl=dlg.pl.map((x,i)=>({...x,n:$('#r_n'+i).value,v:$('#r_v'+i).value,m:$('#r_m'+i).value}))}
 function prDraw(){$('#dlg').innerHTML=`<form class="dl" novalidate><h2>Planos e valores</h2><p class="soft">Mudanças valem para os próximos dias. Dias já preenchidos só mudam onde o plano estava sem valor.</p>${inp('r_cl','Nome da clínica',dlg.cl)}
   <div><h3>Valores do consultório</h3>${dlg.vals.map((v,i)=>`<div class="row" style="align-items:flex-end;margin-top:8px">${inp('r_c'+i,'Em reais',v,1)}<button type="button" class="txt" data-a="rx" data-i="c${i}">Tirar</button></div>`).join('')}<button type="button" class="txt" data-a="ra" data-i="c">Adicionar valor</button></div>
-  <div><h3>Planos de saúde</h3>${dlg.pl.map((x,i)=>`<div class="row" style="align-items:flex-end;margin-top:8px;flex-wrap:nowrap">${inp('r_n'+i,'Plano',x.n)}${inp('r_v'+i,'Você recebe',x.v,1,'em aberto')}<button type="button" class="txt" data-a="rx" data-i="p${i}" aria-label="Tirar ${e(x.n)}">Tirar</button></div>`).join('')}<button type="button" class="txt" data-a="ra" data-i="p">Cadastrar plano</button></div>
+  <div><h3>Planos de saúde</h3>${dlg.pl.map((x,i)=>`<div class="row" style="align-items:flex-end;margin-top:8px;flex-wrap:nowrap">${inp('r_n'+i,'Plano',x.n).replace('1 1 120px','3 1 0')}${inp('r_v'+i,'Recebe',x.v,1,'?').replace('1 1 120px','2 1 0')}${inp('r_m'+i,'Minutos',x.m,1,'?').replace('1 1 120px','0 0 60px')}<button type="button" class="txt" data-a="rx" data-i="p${i}" aria-label="Tirar ${e(x.n)}">Tirar</button></div>`).join('')}<button type="button" class="txt" data-a="ra" data-i="p">Cadastrar plano</button></div>
   <p id="err" role="alert" hidden style="color:var(--rose)"></p><div class="row"><button class="pri" id="ok">Salvar</button><button type="button" class="txt" data-a="close">Cancelar</button></div></form>`;if(!$('#dlg').open)$('#dlg').showModal()}
-function prSave(){prRead();const vals=dlg.vals.filter(v=>v.trim()).map(num),pl=dlg.pl.filter(x=>x.n.trim()||x.v.trim()).map(x=>({i:x.i,n:x.n.trim(),v:x.v.trim()?num(x.v):null}));
-  if(vals.some(v=>!(v>0))||pl.some(x=>x.v!==null&&!(x.v>0)))return err('Confira os valores: use só números maiores que zero.');if(pl.some(x=>!x.n))return err('Todo plano precisa de um nome.');
+function prSave(){prRead();const vals=dlg.vals.filter(v=>v.trim()).map(num),pl=dlg.pl.filter(x=>x.n.trim()||x.v.trim()).map(x=>({i:x.i,n:x.n.trim(),v:x.v.trim()?num(x.v):null,m:x.m.trim()?num(x.m):null}));
+  if(vals.some(v=>!(v>0))||pl.some(x=>(x.v!==null&&!(x.v>0))||(x.m!==null&&!(x.m>0))))return err('Confira os valores e os minutos: use só números maiores que zero.');if(pl.some(x=>!x.n))return err('Todo plano precisa de um nome.');
   if(save('precos',{t:'preco',cl:dlg.cl.trim()||'Clínica',vals:[...new Set(vals)].sort((a,b)=>a-b),pl})){shut();toast('Salvo.')}}
 /* ---------- calendário do hábito ---------- */
 function calDraw(){const{id,y,m}=dlg,h=D[id];if(!h)return shut();const n=new Date(y,m,0).getDate(),of=new Date(y,m-1,1).getDay(),L=D[lid(id,y,m)]?.d||[],t=ds();
@@ -384,7 +384,7 @@ del:()=>{const{id,n}=dlg;shut();if(n==='habit'){const l=all('log').filter(x=>x.h
 delg:()=>{const{o}=dlg;shut();del(txs().filter(t=>t.g===o.g&&t.m>=o.m).map(t=>t.id),1,'Apagado deste mês em diante.')},
 st:(i,p)=>{const k=i[0],j=+i.slice(1);if(k==='f')dlg.f=Math.max(0,dlg.f+ +p);else{const o=k==='c'?dlg.cv[j]:dlg.pv[j],q=k==='c'?'n':'q';o[q]=Math.max(0,o[q]+ +p)}atDraw()},
 av:atVal,ap:atPl,np:()=>{dlg.np=true;atDraw();$('#a_n').focus()},atdel:()=>{const d=dlg.d;shut();del(['at-'+d],0,'Dia apagado.')},
-rx:i=>{prRead();dlg[i[0]==='c'?'vals':'pl'].splice(+i.slice(1),1);prDraw()},ra:i=>{prRead();i==='c'?dlg.vals.push(''):dlg.pl.push({i:uid(),n:'',v:''});prDraw();$(i==='c'?'#r_c'+(dlg.vals.length-1):'#r_n'+(dlg.pl.length-1)).focus()},
+rx:i=>{prRead();dlg[i[0]==='c'?'vals':'pl'].splice(+i.slice(1),1);prDraw()},ra:i=>{prRead();i==='c'?dlg.vals.push(''):dlg.pl.push({i:uid(),n:'',v:'',m:''});prDraw();$(i==='c'?'#r_c'+(dlg.vals.length-1):'#r_n'+(dlg.pl.length-1)).focus()},
 tick:i=>{const n=new Date();tog(i,n.getFullYear(),n.getMonth()+1,n.getDate())},cal:i=>{const n=new Date();dlg={n:'cal',id:i,y:n.getFullYear(),m:n.getMonth()+1};calDraw()},
 cm:i=>{let m=dlg.m+ +i;if(m<1){m=12;dlg.y--}if(m>12){m=1;dlg.y++}dlg.m=m;calDraw()},day:i=>tog(dlg.id,dlg.y,dlg.m,+i),
 hoff:()=>{const id=dlg.id,o=structuredClone(D[id]);shut();save(id,{...o,off:ds()});toast('Hábito encerrado. O histórico continua na Evolução.',()=>save(id,o))},
