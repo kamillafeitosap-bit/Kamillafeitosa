@@ -184,20 +184,24 @@ function habM(m){const t=ds();let done=0,exp=0;all('habit').forEach(h=>{const la
   exp+=days*h.f/7;done+=Math.min(D[lid(h.id,S.y,m)]?.d.length||0,Math.max(1,Math.ceil(days*h.f/7)))});return exp>=.5?Math.min(1,done/Math.max(1,exp)):null}
 const txs=m=>Object.entries(T).map(([id,d])=>({id,...d})).filter(t=>t.y===S.y&&(!m||t.m===m));
 const tot=(l,k)=>l.filter(t=>t.k===k).reduce((a,t)=>a+t.v,0);
-/* atendimentos: um registro por dia, com o valor combinado naquele dia */
-const cfg=()=>({c:0,u:0,s:0,o:0,cl:'Clínica',...D.precos});
+/* atendimentos: um registro por dia. cv = valores do consultório {v,n}; pv = planos {i,n,v,q}. O valor fica guardado no dia. */
+const OLD=[['u','Unimed'],['s','SulAmérica'],['o','Outros planos']];
+const cfg=()=>{const d=D.precos||{};return{t:'preco',cl:d.cl||'Clínica',vals:d.vals||(d.c?[d.c]:[]),pl:d.pl||OLD.filter(([k])=>k!=='o').map(([i,n])=>({i,n,v:d[i]||null}))}};
+const cvs=a=>a.cv||(a.c?[{v:a.v?.c||0,n:a.c}]:[]),pvs=a=>(a.pv||OLD.filter(([k])=>a[k]).map(([i,n])=>({i,n,v:a.v?.[i]||null,q:a[i]}))).map(x=>x.v?x:{...x,v:cfg().pl.find(y=>y.i===x.i)?.v||null});
 const ats=m=>all('at').filter(a=>a.y===S.y&&(!m||a.m===m)).sort((a,b)=>a.d<b.d?1:-1);
-const cli=a=>a.u+a.s+a.o,est=a=>['c','u','s','o'].reduce((t,k)=>t+a[k]*(a.v?.[k]||0),0),add=(l,f)=>l.reduce((t,a)=>t+f(a),0);
+const add=(l,f)=>l.reduce((t,a)=>t+f(a),0),con=a=>add(cvs(a),x=>x.n),cli=a=>add(pvs(a),x=>x.q),est=a=>add(cvs(a),x=>x.n*x.v)+add(pvs(a),x=>x.q*(x.v||0));
+const money=v=>v?rs(v,v%1?2:0):'sem valor';
 const pl=(n,um,mais)=>`${n} ${n===1?um:mais}`;
-const atTx=a=>[`Consultório ${a.c}`,`${cfg().cl} ${cli(a)}`,a.f?pl(a.f,'falta','faltas'):''].filter(Boolean).join(', ');
+const atTx=a=>[`Consultório ${con(a)}`,`${cfg().cl} ${cli(a)}`,a.f?pl(a.f,'falta','faltas'):''].filter(Boolean).join(', ');
 const dm=d=>{const x=new Date(d+'T12:00');return`${WD[x.getDay()]}, ${x.getDate()}/${p2(x.getMonth()+1)}`};
-function atSec(){const l=ats(S.m),yr=ats(),c=add(l,a=>a.c),k=add(l,cli),f=add(l,a=>a.f),mx=Math.max(1,...M.flatMap((_,i)=>{const x=yr.filter(a=>a.m===i+1);return[add(x,a=>a.c),add(x,cli)]}));
+function atSec(){const l=ats(S.m),yr=ats(),c=add(l,con),k=add(l,cli),f=add(l,a=>a.f),by={},sv=add(l,a=>add(pvs(a),x=>x.v?0:x.q));l.forEach(a=>pvs(a).forEach(x=>{const b=by[x.i]||={n:x.n,q:0,t:0};b.n=cfg().pl.find(y=>y.i===x.i)?.n||x.n;b.q+=x.q;b.t+=x.q*(x.v||0)}));const mx=Math.max(1,...M.flatMap((_,i)=>{const x=yr.filter(a=>a.m===i+1);return[add(x,con),add(x,cli)]}));
   return`<section><div class="row sp"><h2>Atendimentos</h2><button class="pri" data-a="new" data-i="at">Preencher o dia</button></div>
-  <div class="grid" style="align-items:start"><div class="card"><h3>${M[S.m-1]}</h3><div class="sum" style="margin-top:12px"><div><p class="soft">Consultório</p><p class="big">${c}</p></div><div><p class="soft">${e(cfg().cl)}</p><p class="big">${k}</p></div><div><p class="soft">Faltas</p><p class="big">${f}</p>${c+k+f?`<p class="soft">${Math.round(f/(c+k+f)*100)}% dos marcados</p>`:''}</div><div><p class="soft">Valor estimado</p><p class="big">${rs(add(l,est))}</p></div></div>
-  <div style="margin-top:14px">${l.map(a=>`<button class="li" data-a="ed" data-i="${e(a.id)}"><span>${dm(a.d)}<small>${e(atTx(a))}</small></span><b>${rs(est(a))}</b></button>`).join('')||'<p class="soft">Nenhum dia preenchido neste mês.</p>'}</div><button class="txt" data-a="new" data-i="preco">Valores por atendimento</button></div>
+  <div class="grid" style="align-items:start"><div class="card"><h3>${M[S.m-1]}</h3><div class="sum" style="margin-top:12px"><div><p class="soft">Consultório</p><p class="big">${c}</p></div><div><p class="soft">${e(cfg().cl)}</p><p class="big">${k}</p></div><div><p class="soft">Faltas</p><p class="big">${f}</p>${c+k+f?`<p class="soft">${Math.round(f/(c+k+f)*100)}% dos marcados</p>`:''}</div><div><p class="soft">Valor estimado</p><p class="big">${rs(add(l,est))}</p>${sv?`<p class="soft">${sv} sem valor definido</p>`:''}</div></div>
+  ${Object.keys(by).length?`<p class="soft" style="margin-top:14px">${Object.values(by).sort((a,b)=>b.q-a.q).map(b=>`${e(b.n)}: ${b.q}${b.t?` (${rs(b.t)})`:''}`).join(', ')}</p>`:''}
+  <div style="margin-top:14px">${l.map(a=>`<button class="li" data-a="ed" data-i="${e(a.id)}"><span>${dm(a.d)}<small>${e(atTx(a))}</small></span><b>${rs(est(a))}</b></button>`).join('')||'<p class="soft">Nenhum dia preenchido neste mês.</p>'}</div><button class="txt" data-a="new" data-i="preco">Planos e valores</button></div>
   <div class="card"><div class="row sp"><h3>${S.y} mês a mês</h3><div class="row"><span class="key" style="--c:var(--in)">Consultório</span><span class="key" style="--c:var(--out)">${e(cfg().cl)}</span></div></div>
-  <div class="yr">${M.map((n,i)=>{const x=yr.filter(a=>a.m===i+1),A=add(x,a=>a.c),B=add(x,cli),t=`${n}: consultório ${A}, ${cfg().cl} ${B}`;return`<button data-a="gm" data-i="${i+1}" class="${S.m===i+1?'now':''}" title="${e(t)}" aria-label="${e(t)}"><span><i style="height:${A/mx*100}%;background:var(--in)"></i><i style="height:${B/mx*100}%;background:var(--out)"></i></span>${n[0]}</button>`}).join('')}</div>
-  <p class="soft" style="margin-top:10px">No ano: ${pl(add(yr,a=>a.c+cli(a)),'atendimento','atendimentos')}, ${pl(add(yr,a=>a.f),'falta','faltas')}. O valor é uma estimativa; o que caiu na conta você anota em Dinheiro.</p></div></div></section>`}
+  <div class="yr">${M.map((n,i)=>{const x=yr.filter(a=>a.m===i+1),A=add(x,con),B=add(x,cli),t=`${n}: consultório ${A}, ${cfg().cl} ${B}`;return`<button data-a="gm" data-i="${i+1}" class="${S.m===i+1?'now':''}" title="${e(t)}" aria-label="${e(t)}"><span><i style="height:${A/mx*100}%;background:var(--in)"></i><i style="height:${B/mx*100}%;background:var(--out)"></i></span>${n[0]}</button>`}).join('')}</div>
+  <p class="soft" style="margin-top:10px">No ano: ${pl(add(yr,a=>con(a)+cli(a)),'atendimento','atendimentos')}, ${pl(add(yr,a=>a.f),'falta','faltas')}. O valor é uma estimativa; o que caiu na conta você anota em Dinheiro.</p></div></div></section>`}
 function atHoje(){const a=D['at-'+ds()];return`<section class="card"><div class="row sp"><div><h3>Atendimentos de hoje</h3><p class="soft" style="margin-top:4px">${a?e(atTx(a)):'Ainda não preenchido.'}</p></div><button class="${a?'sec':'pri'}" data-a="new" data-i="at">${a?'Corrigir':'Preencher'}</button></div></section>`}
 /* ---------- telas ---------- */
 const monthPick=()=>`<div class="row"><button class="bell" data-a="mo" data-i="-1" aria-label="Mês anterior">‹</button><h2 style="min-width:178px;text-align:center">${M[S.m-1]} ${S.y}</h2><button class="bell" data-a="mo" data-i="1" aria-label="Próximo mês">›</button></div>`;
@@ -285,16 +289,12 @@ tx:{t:'Movimento',tx:1,nw:()=>{const n=new Date(),same=S.v!=='hoje'&&(S.y!==n.ge
 orc:{t:'Limites por mês',one:'orc',nw:()=>({c:{}}),get:d=>Object.fromEntries(COUT.map((c,i)=>['c'+i,d.c?.[c]||''])),f:()=>COUT.map((c,i)=>['c'+i,c,'num']),put:(o,v)=>({t:'orc',c:Object.fromEntries(COUT.map((c,i)=>[c,num(v['c'+i])||0]).filter(x=>x[1]))})},
 mes:{t:'Avaliação do mês',nw:()=>({}),get:d=>({...Object.fromEntries(Object.keys(P).map(p=>['s_'+p,d.s?.[p]??5])),win:d.win,learn:d.learn,focus:d.focus}),f:()=>[...Object.entries(P).map(([p,n])=>['s_'+p,n,'range']),['win','Maior vitória do mês','area'],['learn','O que aprendi','area'],['focus','Foco do próximo mês','text']],
   put:(o,v)=>({t:'mes',y:o.y,m:o.m,s:Object.fromEntries(Object.keys(P).map(p=>[p,+v['s_'+p]])),win:v.win,learn:v.learn,focus:v.focus})},
-at:{t:'Atendimentos do dia',nw:()=>({date:ds()}),get:d=>({...d,date:d.d||d.date}),f:()=>[['date','Dia','date'],['c','Consultório: quantas atendi','num'],['u',cfg().cl+': Unimed','num'],['s',cfg().cl+': SulAmérica','num'],['o',cfg().cl+': outros planos','num'],['f','Faltas (somando os dois lugares)','num']],
-  put:(o,v)=>{if(!v.date)return'Escolha o dia.';if(v.date>ds())return'Esse dia ainda não chegou.';const r={};for(const k of['c','u','s','o','f']){const n=num(v[k])??0;if(n<0||n%1||(v[k]&&num(v[k])==null))return'Use só números inteiros.';r[k]=n}
-    const[y,m]=v.date.split('-').map(Number),g=cfg();return{t:'at',d:v.date,y,m,...r,v:o.v||{c:g.c,u:g.u,s:g.s,o:g.o}}}},
-preco:{t:'Valores por atendimento',nw:()=>({}),get:()=>cfg(),f:()=>[['cl','Nome da clínica','text'],['c','Consultório, em reais','num'],['u','Unimed, em reais','num'],['s','SulAmérica, em reais','num'],['o','Outros planos, em reais','num']],put:(o,v)=>({t:'preco',cl:v.cl||'Clínica',c:num(v.c)||0,u:num(v.u)||0,s:num(v.s)||0,o:num(v.o)||0})},
 val:{t:'Registro',nw:()=>({}),f:d=>[['v',d.lab,'num']]},
 rem:{t:'Lembrete',nw:()=>({fr:'dia',h:'20:00',wd:'1',md:'1'}),f:()=>[['n','Lembrar de quê?','text'],['fr','Repetir','sel',{dia:'Todo dia',sem:'Toda semana',mes:'Todo mês'}],['wd','Dia da semana','sel',Object.fromEntries(WD.map((w,i)=>[i,w])),'sem'],['md','Dia do mês','sel',{1:'1',5:'5',10:'10',15:'15',20:'20',25:'25','-1':'Último dia'},'mes'],['h','Horário','time']]}};
 function open_(n,id,init,vals,arg){
   const s=F[n];if(!s)return;const box=s.tx?T:D,o=id&&box[id]?structuredClone(box[id]):{...s.nw(),...init};
   const g={...(s.get?s.get(o):o),...vals};dlg={n,id,o,arg};
-  const isEd=id&&box[id]&&!['orc','mes','preco'].includes(n);
+  const isEd=id&&box[id]&&!['orc','mes'].includes(n);
   const fs=s.f(g,isEd&&id).map(([k,l,t,x,cond])=>{const i='f_'+k,v=g[k];const c=cond?` data-if="${cond}"`:'';
     if(t==='sel')return`<label class="f"${c}>${e(l)}<select id="${i}">${opts(x,v)}</select></label>`;
     if(t==='area')return`<label class="f"${c}>${e(l)}<textarea id="${i}">${e(v)}</textarea></label>`;
@@ -302,7 +302,7 @@ function open_(n,id,init,vals,arg){
     if(t==='range')return`<label class="f"><span class="row sp">${e(l)}<output>${e(v)}</output></span><input type="range" id="${i}" min="0" max="10" step="1" value="${e(v)}"></label>`;
     const sv=t==='num'&&typeof v==='number'?String(v).replace('.',','):v;
     return`<label class="f"${c}>${e(l)}<input id="${i}" type="${t==='num'?'text':t}" ${t==='num'?'inputmode="decimal"':''} autocomplete="off" value="${e(sv)}"></label>`}).join('');
-  $('#dlg').innerHTML=`<form class="dl" novalidate><h2>${e(arg?.title||(n==='mes'?`${M[o.m-1]} de ${o.y}`:s.t))}</h2>${n==='mes'?'<p class="soft">0 é “está difícil”, 10 é “está ótimo”.</p>':''}${n==='at'?'<p class="soft">Conte só quem veio. Campo vazio vale zero.</p>':''}${n==='preco'?'<p class="soft">Vale para os próximos dias. Os já preenchidos guardam o valor antigo.</p>':''}${n==='orc'?'<p class="soft">Preencha só as categorias que você quer controlar.</p>':''}${fs}<p id="err" role="alert" hidden style="color:var(--rose)"></p>
+  $('#dlg').innerHTML=`<form class="dl" novalidate><h2>${e(arg?.title||(n==='mes'?`${M[o.m-1]} de ${o.y}`:s.t))}</h2>${n==='mes'?'<p class="soft">0 é “está difícil”, 10 é “está ótimo”.</p>':''}${n==='orc'?'<p class="soft">Preencha só as categorias que você quer controlar.</p>':''}${fs}<p id="err" role="alert" hidden style="color:var(--rose)"></p>
   <div class="row sp"><div class="row"><button class="pri" id="ok">${n==='rem'?'Ativar no celular':'Salvar'}</button><button type="button" class="txt" data-a="close">Cancelar</button></div>${isEd&&n!=='val'?`<button type="button" class="txt" data-a="del">Apagar</button>`:''}</div>${isEd&&o.g?'<button type="button" class="txt" style="justify-self:start" data-a="delg">Apagar este e os próximos meses</button>':''}</form>`;
   cond();if(!$('#dlg').open)$('#dlg').showModal()}
 function cond(){const k=$('#f_k')?.value??$('#f_fr')?.value;document.querySelectorAll('#dlg [data-if]').forEach(l=>l.style.display=l.dataset.if.split(',').includes(k)?'':'none')}
@@ -311,15 +311,48 @@ const shut=()=>{dlg=null;$('#dlg').close()};
 const err=t=>{const x=$('#err');if(!x)return toast(t);x.hidden=false;x.textContent=t;x.scrollIntoView({block:'nearest'})};
 $('#dlg').addEventListener('close',()=>dlg=null);
 $('#dlg').addEventListener('input',ev=>{if(ev.target.type==='range')ev.target.closest('label').querySelector('output').textContent=ev.target.value;if(ev.target.id==='f_k'&&dlg?.n==='tx')$('#f_c').innerHTML=opts(kindC(ev.target.value));cond();
-  if(ev.target.id==='f_date'&&dlg?.n==='at'&&ev.target.value){const id='at-'+ev.target.value;if(id!==dlg.id){const v=vals(),was=!!D[dlg.id];if(D[id])open_('at',id);else if(was)open_('at',id,{date:v.date});else dlg.id=id}}});
+  if(['at','preco'].includes(dlg?.n))atIn(ev.target)});
 $('#dlg').addEventListener('submit',async ev=>{ev.preventDefault();if(!dlg)return;const{n,id,o,arg}=dlg,v=vals();
   if(!ready)return err('Seus dados ainda estão abrindo. Espere um instante.');
+  if(n==='at')return atSave();if(n==='preco')return prSave();
   if(n==='val'){const g=structuredClone(D[id]);if(!g)return shut();const x=num(v.v);if(v.v&&x==null)return err('Use só números.');g.m||={};if(x==null)delete g.m[arg.m];else g.m[arg.m]=x;const was=goal(D[id]).p;shut();save(id,g);if(was<1&&goal(g).p>=1)toast('Meta batida! Comemore, você merece.');return}
   if(n==='rem')return addRem(v);
   const r=F[n].put(o,v);if(typeof r==='string')return err(r);
   if(n==='tx'){const rep=r.rep;delete r.rep;if(rep){const g=uid();for(let m=r.m;m<=12;m++)save(uid(),{...r,m,d:Math.min(r.d,new Date(r.y,m,0).getDate()),g},1)}else save(id||uid(),r,1);
     S.y=r.y;S.m=r.m;subTx();shut();render();return toast(rep?'Anotado até dezembro.':'Anotado.')}
   if(!save(id||uid(),r))return;shut();toast('Salvo.')});
+/* ---------- atendimentos do dia, planos e valores ---------- */
+function atOpen(d,keep){const a=D['at-'+d],g=cfg(),cv=g.vals.map(v=>({v,n:0})),pv=g.pl.map(x=>({...x,q:0}));
+  if(a){cvs(a).forEach(x=>{const o=cv.find(y=>y.v===x.v);o?o.n=x.n:cv.push({...x})});pvs(a).forEach(x=>{const o=pv.find(y=>y.i===x.i);o?Object.assign(o,{v:x.v,q:x.q}):pv.push({...x})})}
+  dlg=keep&&!a?{...keep,d,had:false}:{n:'at',d,cv,pv,f:a?.f||0,had:!!a,x:{}};atDraw()}
+const stepr=(k,i,n,l)=>`<span class="row" style="gap:4px;flex-wrap:nowrap"><button type="button" class="bell sec" data-a="st" data-i="${k}${i}" data-p="-1" aria-label="Menos um: ${e(l)}" ${n?'':'disabled style="opacity:.35"'}>−</button><output style="min-width:30px;text-align:center;font-weight:600;font-size:18px">${n}</output><button type="button" class="bell pri" data-a="st" data-i="${k}${i}" data-p="1" aria-label="Mais um: ${e(l)}">+</button></span>`;
+const line=(l,sub,k,i,n)=>`<div class="hab" style="grid-template-columns:1fr auto;padding:7px 0"><span style="overflow-wrap:anywhere">${e(l)}${sub?`<br><span class="soft">${e(sub)}</span>`:''}</span>${stepr(k,i,n,l)}</div>`;
+const inp=(id,l,v,num,ph)=>`<label class="f" style="flex:1 1 120px">${l}<input id="${id}" autocomplete="off" ${num?'inputmode="decimal"':''} placeholder="${ph||''}" value="${e(v)}"></label>`;
+function atDraw(){const f=document.activeElement?.dataset,k=f?.a==='st'?[f.i,f.p]:null,top=$('#dlg').scrollTop,t=add(dlg.cv,x=>x.n*x.v)+add(dlg.pv,x=>x.q*(x.v||0)),x=dlg.x;
+  $('#dlg').innerHTML=`<form class="dl" novalidate><h2>Atendimentos do dia</h2><p class="soft">Conte só quem veio.</p><label class="f">Dia<input id="a_d" type="date" value="${dlg.d}"></label>
+  <div><h3>Consultório</h3>${dlg.cv.map((c,i)=>line(money(c.v),'','c',i,c.n)).join('')||'<p class="soft">Adicione abaixo quanto a paciente pagou.</p>'}
+  <div class="row" style="align-items:flex-end;margin-top:8px">${inp('a_v','Outro valor, em reais',x.a_v,1)}<button type="button" class="sec" data-a="av">Adicionar</button></div></div>
+  <div><h3>${e(cfg().cl)}</h3>${dlg.pv.map((c,i)=>line(c.n,money(c.v),'p',i,c.q)).join('')}
+  ${dlg.np?`<div class="row" style="align-items:flex-end;margin-top:8px">${inp('a_n','Nome do plano',x.a_n)}${inp('a_p','Você recebe (se souber)',x.a_p,1)}<button type="button" class="sec" data-a="ap">Cadastrar</button></div>`:'<button type="button" class="txt" data-a="np">Cadastrar plano</button>'}</div>
+  <div>${line('Faltas','nos dois lugares','f',0,dlg.f)}</div>
+  <p><b style="font-weight:600">Total do dia: ${add(dlg.cv,c=>c.n)+add(dlg.pv,c=>c.q)}</b>, ${rs(t,t%1?2:0)}</p><p id="err" role="alert" hidden style="color:var(--rose)"></p>
+  <div class="row sp"><div class="row"><button class="pri" id="ok">Salvar</button><button type="button" class="txt" data-a="close">Cancelar</button></div>${dlg.had?'<button type="button" class="txt" data-a="atdel">Apagar</button>':''}</div></form>`;
+  if(!$('#dlg').open)$('#dlg').showModal();$('#dlg').scrollTop=top;if(k)$('#dlg').querySelector(`[data-a=st][data-i="${k[0]}"][data-p="${k[1]}"]`)?.focus({preventScroll:true})}
+function atIn(t){if(dlg.n==='preco')return prRead();if(t.id==='a_d'){if(t.value&&t.value!==dlg.d)atOpen(t.value,dlg.had?null:dlg)}else dlg.x[t.id]=t.value}
+function atVal(){const v=num(dlg.x.a_v);if(!v||v<0)return err('Coloque o valor que a paciente pagou.');const o=dlg.cv.find(c=>c.v===v);if(o)o.n++;else dlg.cv.push({v,n:1});dlg.x.a_v='';const g=cfg();if(!g.vals.includes(v))save('precos',{...g,vals:[...g.vals,v].sort((a,b)=>a-b)});atDraw()}
+function atPl(){const n=(dlg.x.a_n||'').trim(),v=num(dlg.x.a_p);if(!n)return err('Escreva o nome do plano.');if(dlg.x.a_p&&!(v>0))return err('Confira o valor do plano.');if(dlg.pv.some(c=>c.n.toLowerCase()===n.toLowerCase()))return err('Esse plano já está na lista.');const o={i:uid(),n,v:v||null},g=cfg();if(!save('precos',{...g,pl:[...g.pl,o]}))return;dlg.pv.push({...o,q:1});dlg.x={};dlg.np=false;atDraw()}
+function atSave(){const pend=dlg.x.a_v?.trim();if(pend)return err('Toque em Adicionar para incluir o outro valor, ou apague o campo.');if(dlg.np&&dlg.x.a_n?.trim())return err('Toque em Cadastrar para incluir o plano, ou apague o campo.');
+  if(dlg.d>ds())return err('Esse dia ainda não chegou.');const[y,m]=dlg.d.split('-').map(Number);
+  if(save('at-'+dlg.d,{t:'at',d:dlg.d,y,m,f:dlg.f,cv:dlg.cv.filter(c=>c.n),pv:dlg.pv.filter(c=>c.q)})){shut();toast('Salvo.')}}
+function prOpen(){const g=cfg();dlg={n:'preco',cl:g.cl,vals:g.vals.map(v=>String(v).replace('.',',')),pl:g.pl.map(x=>({...x,v:x.v?String(x.v).replace('.',','):''}))};prDraw()}
+function prRead(){dlg.cl=$('#r_cl').value;dlg.vals=dlg.vals.map((_,i)=>$('#r_c'+i).value);dlg.pl=dlg.pl.map((x,i)=>({...x,n:$('#r_n'+i).value,v:$('#r_v'+i).value}))}
+function prDraw(){$('#dlg').innerHTML=`<form class="dl" novalidate><h2>Planos e valores</h2><p class="soft">Mudanças valem para os próximos dias. Dias já preenchidos só mudam onde o plano estava sem valor.</p>${inp('r_cl','Nome da clínica',dlg.cl)}
+  <div><h3>Valores do consultório</h3>${dlg.vals.map((v,i)=>`<div class="row" style="align-items:flex-end;margin-top:8px">${inp('r_c'+i,'Em reais',v,1)}<button type="button" class="txt" data-a="rx" data-i="c${i}">Tirar</button></div>`).join('')}<button type="button" class="txt" data-a="ra" data-i="c">Adicionar valor</button></div>
+  <div><h3>Planos de saúde</h3>${dlg.pl.map((x,i)=>`<div class="row" style="align-items:flex-end;margin-top:8px;flex-wrap:nowrap">${inp('r_n'+i,'Plano',x.n)}${inp('r_v'+i,'Você recebe',x.v,1,'em aberto')}<button type="button" class="txt" data-a="rx" data-i="p${i}" aria-label="Tirar ${e(x.n)}">Tirar</button></div>`).join('')}<button type="button" class="txt" data-a="ra" data-i="p">Cadastrar plano</button></div>
+  <p id="err" role="alert" hidden style="color:var(--rose)"></p><div class="row"><button class="pri" id="ok">Salvar</button><button type="button" class="txt" data-a="close">Cancelar</button></div></form>`;if(!$('#dlg').open)$('#dlg').showModal()}
+function prSave(){prRead();const vals=dlg.vals.filter(v=>v.trim()).map(num),pl=dlg.pl.filter(x=>x.n.trim()||x.v.trim()).map(x=>({i:x.i,n:x.n.trim(),v:x.v.trim()?num(x.v):null}));
+  if(vals.some(v=>!(v>0))||pl.some(x=>x.v!==null&&!(x.v>0)))return err('Confira os valores: use só números maiores que zero.');if(pl.some(x=>!x.n))return err('Todo plano precisa de um nome.');
+  if(save('precos',{t:'preco',cl:dlg.cl.trim()||'Clínica',vals:[...new Set(vals)].sort((a,b)=>a-b),pl})){shut();toast('Salvo.')}}
 /* ---------- calendário do hábito ---------- */
 function calDraw(){const{id,y,m}=dlg,h=D[id];if(!h)return shut();const n=new Date(y,m,0).getDate(),of=new Date(y,m-1,1).getDay(),L=D[lid(id,y,m)]?.d||[],t=ds();
   $('#dlg').innerHTML=`<div class="dl"><h2>${e(h.n)}</h2><div class="row sp"><button class="bell" data-a="cm" data-i="-1" aria-label="Mês anterior">‹</button><h3>${M[m-1]} ${y}</h3><button class="bell" data-a="cm" data-i="1" aria-label="Próximo mês">›</button></div>
@@ -345,10 +378,13 @@ async function delRem(id){const r=D[id];if(!r)return;if(r.ev){if(!mcp)return toa
 /* ---------- toques ---------- */
 const A={go:i=>{S.v=i;S.p='';render();scrollTo(0,0)},pil:i=>{S.v='metas';S.p=i;render();scrollTo(0,0)},pf:i=>{S.p=i;render()},
 mo:i=>{let m=S.m+ +i;if(m<1){m=12;S.y--}if(m>12){m=1;S.y++}S.m=m;subTx();render()},yr:i=>{S.y+=+i;subTx();render()},gm:i=>{S.m=+i;render()},
-new:(i,p)=>i==='mes'?open_('mes',`mes-${S.y}-${S.m}`,{y:S.y,m:S.m}):i==='orc'?open_('orc','orc'):i==='at'?open_('at','at-'+ds()):i==='preco'?open_('preco','precos'):open_(i,null,i==='goal'&&p?{p}:i==='rem'&&p?RP[p]:{}),
-ed:i=>D[i]&&open_(D[i].t,i),etx:i=>open_('tx',i),close:shut,
+new:(i,p)=>i==='mes'?open_('mes',`mes-${S.y}-${S.m}`,{y:S.y,m:S.m}):i==='orc'?open_('orc','orc'):i==='at'?atOpen(ds()):i==='preco'?prOpen():open_(i,null,i==='goal'&&p?{p}:i==='rem'&&p?RP[p]:{}),
+ed:i=>D[i]&&(D[i].t==='at'?atOpen(D[i].d):open_(D[i].t,i)),etx:i=>open_('tx',i),close:shut,
 del:()=>{const{id,n}=dlg;shut();if(n==='habit'){const l=all('log').filter(x=>x.h===id).map(x=>x.id);return del([id,...l],0,'Hábito apagado.')}del([id],F[n].tx,'Apagado.')},
 delg:()=>{const{o}=dlg;shut();del(txs().filter(t=>t.g===o.g&&t.m>=o.m).map(t=>t.id),1,'Apagado deste mês em diante.')},
+st:(i,p)=>{const k=i[0],j=+i.slice(1);if(k==='f')dlg.f=Math.max(0,dlg.f+ +p);else{const o=k==='c'?dlg.cv[j]:dlg.pv[j],q=k==='c'?'n':'q';o[q]=Math.max(0,o[q]+ +p)}atDraw()},
+av:atVal,ap:atPl,np:()=>{dlg.np=true;atDraw();$('#a_n').focus()},atdel:()=>{const d=dlg.d;shut();del(['at-'+d],0,'Dia apagado.')},
+rx:i=>{prRead();dlg[i[0]==='c'?'vals':'pl'].splice(+i.slice(1),1);prDraw()},ra:i=>{prRead();i==='c'?dlg.vals.push(''):dlg.pl.push({i:uid(),n:'',v:''});prDraw();$(i==='c'?'#r_c'+(dlg.vals.length-1):'#r_n'+(dlg.pl.length-1)).focus()},
 tick:i=>{const n=new Date();tog(i,n.getFullYear(),n.getMonth()+1,n.getDate())},cal:i=>{const n=new Date();dlg={n:'cal',id:i,y:n.getFullYear(),m:n.getMonth()+1};calDraw()},
 cm:i=>{let m=dlg.m+ +i;if(m<1){m=12;dlg.y--}if(m>12){m=1;dlg.y++}dlg.m=m;calDraw()},day:i=>tog(dlg.id,dlg.y,dlg.m,+i),
 hoff:()=>{const id=dlg.id,o=structuredClone(D[id]);shut();save(id,{...o,off:ds()});toast('Hábito encerrado. O histórico continua na Evolução.',()=>save(id,o))},
@@ -358,10 +394,10 @@ ideas:(_,p)=>ideas(p||''),idea:i=>{const x=IDEAS[i];if(x[1]==='h'){if(save(uid()
   else open_('goal',null,{p:x[0],n:x[2],k:x[1]==='g'?'soma':'etapas',target:x[1]==='g'?x[3]:'',unit:x[1]==='g'?x[4]:'',steps:x[1]==='e'?x[3]:''})},
 rdel:delRem};
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(b)A[b.dataset.a]?.(b.dataset.i,b.dataset.p)});
-document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches?.('g[data-a]')){ev.preventDefault();A.pil(ev.target.dataset.i)}});
+document.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&dlg?.n==='at'){const f={a_v:atVal,a_n:atPl,a_p:atPl}[ev.target.id];if(f){ev.preventDefault();return f()}}if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches?.('g[data-a]')){ev.preventDefault();A.pil(ev.target.dataset.i)}});
 const hot=window.claude?.hot;
-hot?.snapshot?.(()=>({S,d:dlg&&F[dlg.n]?{n:dlg.n,id:dlg.id,o:dlg.o,arg:dlg.arg,v:vals()}:null}));
-const start=d=>{if(d?.S)S={...S,...d.S};render();boot();if(d?.d){open_(d.d.n,null,d.d.o,{...d.d.v,lab:d.d.arg?.lab||'Valor'},d.d.arg);dlg.id=d.d.id}};
+hot?.snapshot?.(()=>({S,d:dlg&&F[dlg.n]?{n:dlg.n,id:dlg.id,o:dlg.o,arg:dlg.arg,v:vals()}:null,w:['at','preco'].includes(dlg?.n)?dlg:null}));
+const start=d=>{if(d?.S)S={...S,...d.S};render();boot();if(d?.d){open_(d.d.n,null,d.d.o,{...d.d.v,lab:d.d.arg?.lab||'Valor'},d.d.arg);dlg.id=d.d.id}if(d?.w){dlg=structuredClone(d.w);dlg.n==='at'?atDraw():prDraw()}};
 hot?.ready?hot.ready(start):start(hot?.data);
 }
 </script></body></html>
